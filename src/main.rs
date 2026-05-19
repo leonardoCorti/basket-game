@@ -12,9 +12,9 @@ const WALL_ANGLE: f32 = 25.0_f32.to_radians();
 
 const NUM_POINTS: usize = 12;
 const MAX_LEVEL: usize = 6;
-const GRAVITY: f32 = 1500.0;
+const GRAVITY: f32 = 1000.0;
+const DAMPING: f32 = 0.895;
 const CONSTRAINT_ITERS: usize = 6;
-const DAMPING: f32 = 0.995;
 
 const BALL_LEVELS: &[(Color, f32)] = &[
     (Color::srgb(0.2, 0.6, 0.9), 12.0),
@@ -59,9 +59,21 @@ fn basket_segments() -> [BasketSeg; 3] {
     );
 
     [
-        BasketSeg { a: base_l, b: base_r, normal: Vec2::Y },
-        BasketSeg { a: base_l, b: l_top, normal: Vec2::new(WALL_ANGLE.cos(), WALL_ANGLE.sin()) },
-        BasketSeg { a: base_r, b: r_top, normal: Vec2::new(-WALL_ANGLE.cos(), WALL_ANGLE.sin()) },
+        BasketSeg {
+            a: base_l,
+            b: base_r,
+            normal: Vec2::Y,
+        },
+        BasketSeg {
+            a: base_l,
+            b: l_top,
+            normal: Vec2::new(WALL_ANGLE.cos(), WALL_ANGLE.sin()),
+        },
+        BasketSeg {
+            a: base_r,
+            b: r_top,
+            normal: Vec2::new(-WALL_ANGLE.cos(), WALL_ANGLE.sin()),
+        },
     ]
 }
 
@@ -81,16 +93,14 @@ fn spawn_ball(balls: &mut BallsRes, level: usize, pos: Vec2) {
 
 fn main() {
     App::new()
-        .add_plugins(
-            DefaultPlugins.set(WindowPlugin {
-                primary_window: Some(Window {
-                    title: "Basket Game".into(),
-                    resolution: (WINDOW_WIDTH, WINDOW_HEIGHT).into(),
-                    ..default()
-                }),
+        .add_plugins(DefaultPlugins.set(WindowPlugin {
+            primary_window: Some(Window {
+                title: "Basket Game".into(),
+                resolution: (WINDOW_WIDTH, WINDOW_HEIGHT).into(),
                 ..default()
             }),
-        )
+            ..default()
+        }))
         .insert_resource(BallsRes(Vec::new()))
         .add_systems(Startup, setup_camera)
         .add_systems(Update, (spawn_ball_on_click, run_physics, render))
@@ -116,14 +126,12 @@ fn spawn_ball_on_click(
         None => return,
     };
     let (cam, cam_tf) = camera.single();
-    let pos = cam
-        .viewport_to_world_2d(cam_tf, cursor)
-        .unwrap_or_default();
+    let pos = cam.viewport_to_world_2d(cam_tf, cursor).unwrap_or_default();
     spawn_ball(&mut balls, 0, pos);
 }
 
-fn run_physics(mut balls: ResMut<BallsRes>, time: Res<Time>) {
-    let dt = time.delta_secs().min(1.0 / 30.0);
+fn run_physics(mut balls: ResMut<BallsRes>) {
+    let dt = 1.0 / 60.0;
     let gravity = Vec2::NEG_Y * GRAVITY * dt * dt;
     let segs = basket_segments();
 
@@ -141,6 +149,8 @@ fn run_physics(mut balls: ResMut<BallsRes>, time: Res<Time>) {
         for bi in 0..balls.0.len() {
             let rest_radius = BALL_LEVELS[balls.0[bi].level].1;
             let rest_edge = 2.0 * rest_radius * (std::f32::consts::PI / NUM_POINTS as f32).sin();
+            let centroid: Vec2 =
+                balls.0[bi].points.iter().copied().sum::<Vec2>() / NUM_POINTS as f32;
 
             // Edge distance constraints
             for i in 0..NUM_POINTS {
@@ -155,14 +165,29 @@ fn run_physics(mut balls: ResMut<BallsRes>, time: Res<Time>) {
             }
 
             // Shape constraint (keep roughly circular)
-            let centroid: Vec2 =
-                balls.0[bi].points.iter().copied().sum::<Vec2>() / NUM_POINTS as f32;
             for i in 0..NUM_POINTS {
                 let dir = balls.0[bi].points[i] - centroid;
                 let dist = dir.length();
                 if dist > 0.001 {
                     let target = centroid + dir / dist * rest_radius;
                     balls.0[bi].points[i] = balls.0[bi].points[i].lerp(target, 0.2);
+                }
+            }
+
+            // Self-collision: prevent non-adjacent points from overlapping
+            for i in 0..NUM_POINTS {
+                for j in (i + 2)..NUM_POINTS {
+                    if i == 0 && j == NUM_POINTS - 1 {
+                        continue;
+                    }
+                    let delta = balls.0[bi].points[j] - balls.0[bi].points[i];
+                    let dist = delta.length();
+                    let min_dist = rest_edge * 0.4;
+                    if dist < min_dist && dist > 0.001 {
+                        let corr = (dist - min_dist) / dist * delta * 0.5;
+                        balls.0[bi].points[i] += corr;
+                        balls.0[bi].points[j] -= corr;
+                    }
                 }
             }
 
