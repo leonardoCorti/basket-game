@@ -12,8 +12,9 @@ const WALL_ANGLE: f32 = 25.0_f32.to_radians();
 
 const NUM_POINTS: usize = 12;
 const MAX_LEVEL: usize = 6;
-const GRAVITY: f32 = 2000.0;
-const CONSTRAINT_ITERS: usize = 10;
+const GRAVITY: f32 = 1500.0;
+const CONSTRAINT_ITERS: usize = 6;
+const DAMPING: f32 = 0.995;
 
 const BALL_LEVELS: &[(Color, f32)] = &[
     (Color::srgb(0.2, 0.6, 0.9), 12.0),
@@ -58,21 +59,9 @@ fn basket_segments() -> [BasketSeg; 3] {
     );
 
     [
-        BasketSeg {
-            a: base_l,
-            b: base_r,
-            normal: Vec2::Y,
-        },
-        BasketSeg {
-            a: base_l,
-            b: l_top,
-            normal: Vec2::new(WALL_ANGLE.cos(), WALL_ANGLE.sin()),
-        },
-        BasketSeg {
-            a: base_r,
-            b: r_top,
-            normal: Vec2::new(-WALL_ANGLE.cos(), WALL_ANGLE.sin()),
-        },
+        BasketSeg { a: base_l, b: base_r, normal: Vec2::Y },
+        BasketSeg { a: base_l, b: l_top, normal: Vec2::new(WALL_ANGLE.cos(), WALL_ANGLE.sin()) },
+        BasketSeg { a: base_r, b: r_top, normal: Vec2::new(-WALL_ANGLE.cos(), WALL_ANGLE.sin()) },
     ]
 }
 
@@ -104,8 +93,7 @@ fn main() {
         )
         .insert_resource(BallsRes(Vec::new()))
         .add_systems(Startup, setup_camera)
-        .add_systems(Update, (spawn_ball_on_click, render))
-        .add_systems(FixedUpdate, run_physics)
+        .add_systems(Update, (spawn_ball_on_click, run_physics, render))
         .run();
 }
 
@@ -134,30 +122,27 @@ fn spawn_ball_on_click(
     spawn_ball(&mut balls, 0, pos);
 }
 
-fn run_physics(mut balls: ResMut<BallsRes>) {
-    let dt = 1.0 / 64.0;
+fn run_physics(mut balls: ResMut<BallsRes>, time: Res<Time>) {
+    let dt = time.delta_secs().min(1.0 / 30.0);
     let gravity = Vec2::NEG_Y * GRAVITY * dt * dt;
     let segs = basket_segments();
 
-    // --- Verlet integration ---
+    // Verlet integration with damping
     for ball in &mut balls.0 {
         for i in 0..ball.points.len() {
-            let vel = ball.points[i] - ball.old[i];
+            let vel = (ball.points[i] - ball.old[i]) * DAMPING;
             ball.old[i] = ball.points[i];
             ball.points[i] = ball.points[i] + vel + gravity;
         }
     }
 
-    // --- constraint solving ---
+    // Constraint solving
     for _ in 0..CONSTRAINT_ITERS {
         for bi in 0..balls.0.len() {
-            let rest_radius = {
-                let b = &balls.0[bi];
-                BALL_LEVELS[b.level].1
-            };
+            let rest_radius = BALL_LEVELS[balls.0[bi].level].1;
             let rest_edge = 2.0 * rest_radius * (std::f32::consts::PI / NUM_POINTS as f32).sin();
 
-            // edge distance constraints
+            // Edge distance constraints
             for i in 0..NUM_POINTS {
                 let j = (i + 1) % NUM_POINTS;
                 let delta = balls.0[bi].points[j] - balls.0[bi].points[i];
@@ -169,18 +154,19 @@ fn run_physics(mut balls: ResMut<BallsRes>) {
                 }
             }
 
-            // shape constraint (keep circular)
-            let centroid: Vec2 = balls.0[bi].points.iter().copied().sum::<Vec2>() / NUM_POINTS as f32;
+            // Shape constraint (keep roughly circular)
+            let centroid: Vec2 =
+                balls.0[bi].points.iter().copied().sum::<Vec2>() / NUM_POINTS as f32;
             for i in 0..NUM_POINTS {
                 let dir = balls.0[bi].points[i] - centroid;
                 let dist = dir.length();
                 if dist > 0.001 {
                     let target = centroid + dir / dist * rest_radius;
-                    balls.0[bi].points[i] = balls.0[bi].points[i].lerp(target, 0.35);
+                    balls.0[bi].points[i] = balls.0[bi].points[i].lerp(target, 0.2);
                 }
             }
 
-            // basket collision
+            // Basket collision
             for seg in &segs {
                 let ab = seg.b - seg.a;
                 let ab_len2 = ab.length_squared();
@@ -200,7 +186,7 @@ fn run_physics(mut balls: ResMut<BallsRes>) {
                         let vel = balls.0[bi].points[i] - balls.0[bi].old[i];
                         let vn = vel.dot(seg.normal);
                         if vn < 0.0 {
-                            let new_v = vel - (1.0 + 0.3) * vn * seg.normal;
+                            let new_v = vel - 1.2 * vn * seg.normal;
                             balls.0[bi].old[i] = balls.0[bi].points[i] - new_v;
                         }
                     }
@@ -209,7 +195,7 @@ fn run_physics(mut balls: ResMut<BallsRes>) {
         }
     }
 
-    // --- ball-ball collision and merge ---
+    // Ball-ball collision and merge
     let mut to_remove = Vec::new();
     let mut to_spawn: Vec<(usize, Vec2)> = Vec::new();
 
@@ -234,13 +220,8 @@ fn run_physics(mut balls: ResMut<BallsRes>) {
 
             if dist < min_dist && dist > 0.0001 {
                 let dir = delta / dist;
-                let overlap = min_dist - dist;
 
-                if balls.0[i].level == balls.0[j].level
-                    && balls.0[i].level < MAX_LEVEL
-                    && dist < ri * 1.0
-                {
-                    // merge
+                if balls.0[i].level == balls.0[j].level && balls.0[i].level < MAX_LEVEL {
                     let mid = (centroid_i + centroid_j) / 2.0;
                     to_remove.push(i);
                     to_remove.push(j);
@@ -248,7 +229,7 @@ fn run_physics(mut balls: ResMut<BallsRes>) {
                     break;
                 }
 
-                // push apart
+                let overlap = min_dist - dist;
                 let push = dir * overlap * 0.5;
                 for k in 0..NUM_POINTS {
                     balls.0[i].points[k] -= push;
@@ -258,7 +239,6 @@ fn run_physics(mut balls: ResMut<BallsRes>) {
         }
     }
 
-    // remove and spawn (reverse order for indices)
     to_remove.sort_unstable();
     to_remove.dedup();
     for idx in to_remove.into_iter().rev() {
