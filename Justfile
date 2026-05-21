@@ -6,7 +6,7 @@ alias bw := build_web
 
 #run game with dynamic linking
 run:
-  cargo run --features bevy/dynamic_linking
+  cargo run --features bevy/dynamic_linking --features dev
 
 #compile with optimization
 build:

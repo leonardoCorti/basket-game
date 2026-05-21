@@ -4,14 +4,19 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
-bevy = "0.15"
+bevy = "0.18"
+bevy_egui = { version = "0.39.1", optional = true }
 log = { version = "*", features = [
   "max_level_debug",
   "release_max_level_warn",
 ] }
 
+[features]
+default = []
+dev = ["dep:bevy_egui"]
+
 [target.wasm32-unknown-unknown.dependencies]
-getrandom = { version = "0.3", features = ["wasm_js"] }
+getrandom = { version = "0.4", features = ["wasm_js"] }
 
 [profile.dev]
 opt-level = 1
