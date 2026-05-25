@@ -13,7 +13,7 @@ use bevy::window::PrimaryWindow;
 use ball::{spawn_ball, BallsRes};
 use constants::GameConstants;
 #[cfg(feature = "dev")]
-use bevy_egui::{EguiPlugin, EguiPrimaryContextPass};
+use bevy_egui::{EguiPlugin, EguiPrimaryContextPass, input::EguiWantsInput};
 
 fn main() {
     let mut app = App::new();
@@ -46,7 +46,12 @@ fn spawn_ball_on_touch_release(
     touches: Res<Touches>,
     camera: Query<(&Camera, &GlobalTransform)>,
     constants: Res<GameConstants>,
+    #[cfg(feature = "dev")] egui_wants: Option<Res<EguiWantsInput>>,
 ) {
+    #[cfg(feature = "dev")]
+    if egui_wants.is_some_and(|w| w.wants_pointer_input()) {
+        return;
+    }
     for touch in touches.iter_just_released() {
         let pos = touch.position();
         let (cam, cam_tf) = camera.single().unwrap();
@@ -61,7 +66,12 @@ fn spawn_ball_on_click(
     window: Query<&Window, With<PrimaryWindow>>,
     camera: Query<(&Camera, &GlobalTransform)>,
     constants: Res<GameConstants>,
+    #[cfg(feature = "dev")] egui_wants: Option<Res<EguiWantsInput>>,
 ) {
+    #[cfg(feature = "dev")]
+    if egui_wants.is_some_and(|w| w.wants_pointer_input()) {
+        return;
+    }
     if !buttons.just_pressed(MouseButton::Left) {
         return;
     }
