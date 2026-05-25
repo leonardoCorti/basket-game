@@ -19,3 +19,8 @@ web:
 #build for web and make the bundle
 build_web:
   bevy build web --wasm-opt true -b
+
+#bundle the game for web release
+bundle_web: build_web
+  mkdir public
+  cp -r target/bevy_web/web/basket_game/ public/
