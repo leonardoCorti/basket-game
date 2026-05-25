@@ -1,6 +1,8 @@
 mod ball;
 mod basket;
 mod constants;
+#[cfg(feature = "dev")]
+mod debug;
 mod physics;
 mod render;
 
@@ -11,7 +13,7 @@ use bevy::window::PrimaryWindow;
 use ball::{spawn_ball, BallsRes};
 use constants::GameConstants;
 #[cfg(feature = "dev")]
-use bevy_egui::{EguiContexts, EguiPlugin, EguiPrimaryContextPass, egui};
+use bevy_egui::{EguiPlugin, EguiPrimaryContextPass};
 
 fn main() {
     let mut app = App::new();
@@ -31,19 +33,8 @@ fn main() {
 
     #[cfg(feature = "dev")]
     app.add_plugins(EguiPlugin::default())
-        .add_systems(EguiPrimaryContextPass, test_egui);
+        .add_systems(EguiPrimaryContextPass, debug::debug_ui);
     app.run();
-}
-
-#[cfg(feature = "dev")]
-fn test_egui(mut contexts: EguiContexts) {
-    egui::Window::new("test egui").show(contexts.ctx_mut().unwrap(), |ui| {
-        ui.label("This is a test for egui");
-        ui.separator();
-        if ui.button("click me").clicked() {
-            println!("button clicked");
-        }
-    });
 }
 
 fn setup_camera(mut commands: Commands) {
