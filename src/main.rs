@@ -8,23 +8,16 @@ use bevy::input::touch::Touches;
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 
-use ball::{BallsRes, spawn_ball};
+use ball::{spawn_ball, BallsRes};
+use constants::GameConstants;
 #[cfg(feature = "dev")]
 use bevy_egui::{EguiContexts, EguiPlugin, EguiPrimaryContextPass, egui};
-// use constants::*;
 
 fn main() {
     let mut app = App::new();
     app.add_plugins(DefaultPlugins)
-        // .add_plugins(DefaultPlugins.set(WindowPlugin {
-        //     primary_window: Some(Window {
-        //         title: "Basket Game".into(),
-        //         resolution: (WINDOW_WIDTH, WINDOW_HEIGHT).into(),
-        //         ..default()
-        //     }),
-        //     ..default()
-        // }))
         .insert_resource(BallsRes(Vec::new()))
+        .insert_resource(GameConstants::default())
         .add_systems(Startup, setup_camera)
         .add_systems(
             Update,
@@ -61,12 +54,13 @@ fn spawn_ball_on_touch_release(
     mut balls: ResMut<BallsRes>,
     touches: Res<Touches>,
     camera: Query<(&Camera, &GlobalTransform)>,
+    constants: Res<GameConstants>,
 ) {
     for touch in touches.iter_just_released() {
         let pos = touch.position();
         let (cam, cam_tf) = camera.single().unwrap();
         let world_pos = cam.viewport_to_world_2d(cam_tf, pos).unwrap_or_default();
-        spawn_ball(&mut balls, 0, world_pos);
+        spawn_ball(&mut balls, 0, world_pos, &constants);
     }
 }
 
@@ -75,6 +69,7 @@ fn spawn_ball_on_click(
     buttons: Res<ButtonInput<MouseButton>>,
     window: Query<&Window, With<PrimaryWindow>>,
     camera: Query<(&Camera, &GlobalTransform)>,
+    constants: Res<GameConstants>,
 ) {
     if !buttons.just_pressed(MouseButton::Left) {
         return;
@@ -86,5 +81,5 @@ fn spawn_ball_on_click(
     };
     let (cam, cam_tf) = camera.single().unwrap();
     let pos = cam.viewport_to_world_2d(cam_tf, cursor).unwrap_or_default();
-    spawn_ball(&mut balls, 0, pos);
+    spawn_ball(&mut balls, 0, pos, &constants);
 }

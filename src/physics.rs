@@ -3,31 +3,31 @@ use bevy::prelude::ResMut;
 
 use crate::ball::{spawn_ball, BallsRes};
 use crate::basket::basket_segments;
-use crate::constants::*;
+use crate::constants::GameConstants;
 
-pub fn run_physics(mut balls: ResMut<BallsRes>) {
+pub fn run_physics(mut balls: ResMut<BallsRes>, constants: ResMut<GameConstants>) {
     let dt = 1.0 / 60.0;
-    let gravity = Vec2::NEG_Y * GRAVITY * dt * dt;
-    let segs = basket_segments();
+    let gravity = Vec2::NEG_Y * constants.gravity * dt * dt;
+    let segs = basket_segments(&constants);
 
     for ball in &mut balls.0 {
         for i in 0..ball.points.len() {
-            let vel = (ball.points[i] - ball.old[i]) * DAMPING;
+            let vel = (ball.points[i] - ball.old[i]) * constants.damping;
             ball.old[i] = ball.points[i];
             ball.points[i] = ball.points[i] + vel + gravity;
         }
     }
 
-    for _ in 0..CONSTRAINT_ITERS {
+    for _ in 0..constants.constraint_iters {
         for bi in 0..balls.0.len() {
-            let rest_radius = BALL_LEVELS[balls.0[bi].level].1;
+            let rest_radius = constants.ball_levels[balls.0[bi].level].1;
             let rest_edge =
-                2.0 * rest_radius * (std::f32::consts::PI / NUM_POINTS as f32).sin();
+                2.0 * rest_radius * (std::f32::consts::PI / constants.num_points as f32).sin();
             let centroid: Vec2 =
-                balls.0[bi].points.iter().copied().sum::<Vec2>() / NUM_POINTS as f32;
+                balls.0[bi].points.iter().copied().sum::<Vec2>() / constants.num_points as f32;
 
-            for i in 0..NUM_POINTS {
-                let j = (i + 1) % NUM_POINTS;
+            for i in 0..constants.num_points {
+                let j = (i + 1) % constants.num_points;
                 let delta = balls.0[bi].points[j] - balls.0[bi].points[i];
                 let dist = delta.length();
                 if dist > 0.001 {
@@ -37,7 +37,7 @@ pub fn run_physics(mut balls: ResMut<BallsRes>) {
                 }
             }
 
-            for i in 0..NUM_POINTS {
+            for i in 0..constants.num_points {
                 let dir = balls.0[bi].points[i] - centroid;
                 let dist = dir.length();
                 if dist > 0.001 {
@@ -46,9 +46,9 @@ pub fn run_physics(mut balls: ResMut<BallsRes>) {
                 }
             }
 
-            for i in 0..NUM_POINTS {
-                for j in (i + 2)..NUM_POINTS {
-                    if i == 0 && j == NUM_POINTS - 1 {
+            for i in 0..constants.num_points {
+                for j in (i + 2)..constants.num_points {
+                    if i == 0 && j == constants.num_points - 1 {
                         continue;
                     }
                     let delta = balls.0[bi].points[j] - balls.0[bi].points[i];
@@ -68,12 +68,12 @@ pub fn run_physics(mut balls: ResMut<BallsRes>) {
                 if ab_len2 < 0.001 {
                     continue;
                 }
-                for i in 0..NUM_POINTS {
+                for i in 0..constants.num_points {
                     let p = balls.0[bi].points[i];
                     let t = ((p - seg.a).dot(ab) / ab_len2).clamp(0.0, 1.0);
                     let closest = seg.a + ab * t;
                     let signed_dist = (p - closest).dot(seg.normal);
-                    let threshold = WALL_THICKNESS / 2.0 + 2.0;
+                    let threshold = constants.wall_thickness / 2.0 + 2.0;
 
                     if signed_dist < threshold {
                         balls.0[bi].points[i] = closest + seg.normal * threshold;
@@ -103,11 +103,11 @@ pub fn run_physics(mut balls: ResMut<BallsRes>) {
             }
 
             let centroid_i: Vec2 =
-                balls.0[i].points.iter().copied().sum::<Vec2>() / NUM_POINTS as f32;
+                balls.0[i].points.iter().copied().sum::<Vec2>() / constants.num_points as f32;
             let centroid_j: Vec2 =
-                balls.0[j].points.iter().copied().sum::<Vec2>() / NUM_POINTS as f32;
-            let ri = BALL_LEVELS[balls.0[i].level].1;
-            let rj = BALL_LEVELS[balls.0[j].level].1;
+                balls.0[j].points.iter().copied().sum::<Vec2>() / constants.num_points as f32;
+            let ri = constants.ball_levels[balls.0[i].level].1;
+            let rj = constants.ball_levels[balls.0[j].level].1;
             let delta = centroid_j - centroid_i;
             let dist = delta.length();
             let min_dist = ri + rj;
@@ -115,7 +115,9 @@ pub fn run_physics(mut balls: ResMut<BallsRes>) {
             if dist < min_dist && dist > 0.0001 {
                 let dir = delta / dist;
 
-                if balls.0[i].level == balls.0[j].level && balls.0[i].level < MAX_LEVEL {
+                if balls.0[i].level == balls.0[j].level
+                    && balls.0[i].level < constants.max_level
+                {
                     let mid = (centroid_i + centroid_j) / 2.0;
                     to_remove.push(i);
                     to_remove.push(j);
@@ -125,7 +127,7 @@ pub fn run_physics(mut balls: ResMut<BallsRes>) {
 
                 let overlap = min_dist - dist;
                 let push = dir * overlap * 0.5;
-                for k in 0..NUM_POINTS {
+                for k in 0..constants.num_points {
                     balls.0[i].points[k] -= push;
                     balls.0[j].points[k] += push;
                 }
@@ -139,6 +141,6 @@ pub fn run_physics(mut balls: ResMut<BallsRes>) {
         balls.0.swap_remove(idx);
     }
     for (level, pos) in to_spawn {
-        spawn_ball(&mut balls, level, pos);
+        spawn_ball(&mut balls, level, pos, &constants);
     }
 }
